@@ -18,6 +18,12 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.text.ParseException;
 import java.util.List;
+import com.ikonicit.resource.tracker.entity.ResourceAttachments;
+import com.ikonicit.resource.tracker.utils.UploadValidator;
+import org.springframework.http.ContentDisposition;
+import java.nio.charset.StandardCharsets;
+import com.ikonicit.resource.tracker.security.AccessGuard;
+import com.ikonicit.resource.tracker.service.WelcomeEmailService;
 
 @Slf4j
 @RestController
@@ -31,7 +37,13 @@ import java.util.List;
 public class ResourceController {
 
     @Autowired
+    private AccessGuard accessGuard;
+
+    @Autowired
     ResourceService resourceService;
+
+    @Autowired
+    private WelcomeEmailService welcomeEmailService;
 
     /**
      * Creates new resource.
@@ -73,8 +85,10 @@ public class ResourceController {
                     required = true
             )
             @RequestParam("payload") final String payload) throws AddressException, ParseException, IOException {
-    System.out.println("calling.....");
-        return ResponseEntity.ok(resourceService.create(attachments, payload));
+        accessGuard.checkResourceWrite(payload);
+        ResourceDTO created = resourceService.create(attachments, payload);
+        created.setWelcomeEmailSent(welcomeEmailService.sendInitialCredentials(created.getId()));
+        return ResponseEntity.ok(created);
     }
 
 
@@ -121,6 +135,7 @@ public class ResourceController {
             )
             @RequestParam("payload") final String payload) throws AddressException, ParseException, IOException {
 
+        accessGuard.checkResourceWrite(payload);
         return ResponseEntity.ok(resourceService.update(attachments, payload));
     }
 
@@ -143,6 +158,7 @@ public class ResourceController {
     @GetMapping(path = "/{id}")
     public ResponseEntity<ResourceDTO> getResource(@PathVariable(value = "id") final Integer id) {
         log.info("getResourceById");
+        accessGuard.requireSelfOrStaff(id);
         return ResponseEntity.ok(resourceService.getResource(id));
     }
 
@@ -271,6 +287,13 @@ public class ResourceController {
         return ResponseEntity.ok(resourceService.deleteResource(id));
     }
 
+    @Operation(summary = "Restores a deleted Resource record")
+    @PatchMapping("restore/{id}")
+    public ResponseEntity<Boolean> restoreResource(@PathVariable(value = "id") final Integer id) {
+        log.info("Resource Restore Request");
+        return ResponseEntity.ok(resourceService.restoreResource(id));
+    }
+
     /**
      * Get the resources by managerId.
      *
@@ -311,8 +334,13 @@ public class ResourceController {
     @GetMapping(path = "/attachment/{id}")
     public ResponseEntity<byte[]> getAttachment(@PathVariable(value = "id") final Integer attachmentId) {
         log.info("getAttachmentbyId");
-        return ResponseEntity.ok().header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + resourceService.getAttachment(attachmentId).getFileName() + "\"")
-                .body(resourceService.getAttachment(attachmentId).getAttachment());
+        ResourceAttachments file = resourceService.getAttachment(attachmentId);
+        accessGuard.requireSelfOrStaff(file.getResource().getId());
+        String safeName = UploadValidator.sanitizeFileName(file.getFileName());
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(safeName, StandardCharsets.UTF_8).build().toString())
+                .body(file.getAttachment());
     }
 
     /**

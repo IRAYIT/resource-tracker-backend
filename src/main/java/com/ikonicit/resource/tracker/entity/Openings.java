@@ -47,6 +47,12 @@ public class Openings implements Serializable {
     // @Column(name = "employementtype")
     // private String employmentType;
 
+    @Column(name = "opening_date")
+    private String openingDate;
+
+    @Column(name = "number_of_positions")
+    private Integer numberOfPositions;
+
     @Column(name = "start_date")
     private String startDate;
 

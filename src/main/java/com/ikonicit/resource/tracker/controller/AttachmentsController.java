@@ -2,6 +2,7 @@ package com.ikonicit.resource.tracker.controller;
 
 import com.ikonicit.resource.tracker.dto.AttachmentsDTO;
 import com.ikonicit.resource.tracker.dto.ViewAttachmentDTO;
+import com.ikonicit.resource.tracker.security.AccessGuard;
 import com.ikonicit.resource.tracker.service.AttachmentsService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -29,6 +30,9 @@ public class AttachmentsController {
     @Autowired
     AttachmentsService attachmentsService;
 
+    @Autowired
+    private AccessGuard accessGuard;
+
     @Operation(summary = "getAttachment by id")
     @io.swagger.v3.oas.annotations.responses.ApiResponses(value = {
             @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
@@ -41,6 +45,7 @@ public class AttachmentsController {
     @GetMapping(path = "/{id}")
     public ResponseEntity<ViewAttachmentDTO> getAttachment(@PathVariable(value = "id") Integer id) {
         log.info("getAttachment");
+        accessGuard.requireAttachmentAccess(id);
         return ResponseEntity.ok(attachmentsService.getAttachment(id));
     }
 
@@ -56,6 +61,7 @@ public class AttachmentsController {
     @GetMapping(path = "/getListAttachments/{id}")
     public ResponseEntity<List<AttachmentsDTO>> getAttachments(@PathVariable(value = "id") Integer id) {
         log.info("getAttachments");
+        accessGuard.requireSelfOrStaff(id);
         return ResponseEntity.ok(attachmentsService.getAttachmentsByResourceId(id));
     }
 
@@ -95,7 +101,8 @@ public ResponseEntity<String> createAttachment(
         @RequestParam("id") Integer id) {
     // Handle the file upload logic using attachments and id
     // Your attachmentsService.createAttachment method can be called here
-     attachmentsService.createAttachment(attachments, id);
+    accessGuard.requireSelfOrStaff(id);
+    attachmentsService.createAttachment(attachments, id);
 
     // Log success or perform any other actions
 
@@ -115,6 +122,7 @@ public ResponseEntity<String> createAttachment(
     @DeleteMapping(path = "/{id}")
     public ResponseEntity<String> deleteAttachment(@PathVariable(value = "id") Integer id) {
         log.info("deleteAttachment");
+        accessGuard.requireAttachmentAccess(id);
         return ResponseEntity.ok(attachmentsService.deleteAttachment(id));
     }
 

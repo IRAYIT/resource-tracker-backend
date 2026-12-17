@@ -22,6 +22,7 @@ import jakarta.activation.DataSource;
 import jakarta.mail.*;
 import jakarta.mail.internet.*;
 import jakarta.mail.internet.AddressException;
+import com.ikonicit.resource.tracker.exception.BadRequestException;
 
 import jakarta.mail.util.ByteArrayDataSource;
 import lombok.extern.slf4j.Slf4j;
@@ -96,6 +97,9 @@ public class ResourceServiceImpl implements ResourceService {
     @Autowired
     private JavaMailSender javaMailSender;
 
+    @Autowired
+    private ActivityLogService activityLog;
+
     @Value("${spring.openingsEmailEnabled}")
     private Boolean openingsEmailEnabled;
 
@@ -149,6 +153,8 @@ public class ResourceServiceImpl implements ResourceService {
             assignEmployeesToManager(resource.getId(), resourceDTO.getAssignedResourceIds());
         }
 
+        activityLog.log(ActivityLogService.USER, ActivityLogService.CREATED, resource.getId(),
+                ActivityLogService.fullName(resource), "Added user " + ActivityLogService.fullName(resource));
         return buildResourceDTO(resource);
     }
     /**
@@ -181,6 +187,8 @@ public class ResourceServiceImpl implements ResourceService {
         }
 
 //        buildUpdateEmail(resourceDTO, source);
+        activityLog.log(ActivityLogService.USER, ActivityLogService.UPDATED, resource.getId(),
+                ActivityLogService.fullName(resource), "Updated user " + ActivityLogService.fullName(resource));
         return buildResourceDTO(resource);
     }
 
@@ -230,6 +238,39 @@ public class ResourceServiceImpl implements ResourceService {
         resource.setStatus(Constants.TERMINATED);
         resourceRepository.save(resource);
         log.info("Resource Deleted Successfully");
+        activityLog.log(ActivityLogService.USER, ActivityLogService.DELETED, resource.getId(),
+                ActivityLogService.fullName(resource), "Deleted user " + ActivityLogService.fullName(resource));
+        return true;
+    }
+
+    /**
+     * Restore a deleted (TERMINATED) user so they can log in again.
+     */
+    @Override
+    @Caching(evict = {@CacheEvict(value = "resource", allEntries = true),
+            @CacheEvict(value = "resources", allEntries = true),
+            @CacheEvict(value = "resourceByName", allEntries = true),
+            @CacheEvict(value = "managers", allEntries = true),
+            @CacheEvict(value = "managerResources", allEntries = true)})
+    public boolean restoreResource(Integer id) {
+        Resource resource = resourceRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Resource Not Found in the database"));
+        if (!Constants.TERMINATED.equalsIgnoreCase(resource.getStatus())) {
+            throw new BadRequestException("This user is not deleted.");
+        }
+        String email = resource.getEmail();
+        if (email == null || email.startsWith("deleted_")) {
+            throw new BadRequestException(
+                    "This user's email was released when it was registered again. Please add the user as a new user.");
+        }
+        if (resourceRepository.existsActiveByEmail(email, Constants.TERMINATED)) {
+            throw new BadRequestException("Another active user already uses this email.");
+        }
+        resource.setStatus(Constants.ACTIVE);
+        resourceRepository.save(resource);
+        log.info("Resource Restored Successfully");
+        activityLog.log(ActivityLogService.USER, ActivityLogService.RESTORED, resource.getId(),
+                ActivityLogService.fullName(resource), "Restored user " + ActivityLogService.fullName(resource));
         return true;
     }
 
@@ -371,11 +412,7 @@ public class ResourceServiceImpl implements ResourceService {
 
     @Override
     public String checkEmail(String email) {
-        Resource resource = resourceRepository.findByEmail(email);
-        if (isNull.test(resource)) {
-            return "Email Available";
-        }
-        return "Email Already Exists";
+        return resourceRepository.existsByEmail(email) ? "Email Already Exists" : "Email Available";
     }
 
     private ResourceDTO getResourceDTO(String payload) {
@@ -409,11 +446,20 @@ public class ResourceServiceImpl implements ResourceService {
         Optional<Resource> existingResource = resourceDTO.getId() != null  // ← only on UPDATE
                 ? resourceRepository.findById(resourceDTO.getId())
                 : Optional.empty();
+        if (existingResource.isPresent() && resourceDTO.getSkill() == null) {
+            resource.setSkill(existingResource.get().getSkill());
+        }
 
         Credentials credentials;
         if (existingResource.isPresent() && existingResource.get().getCredentials() != null) {
             credentials = existingResource.get().getCredentials();
+            String oldLoginEmail = credentials.getEmail();
             credentials.setEmail(resourceDTO.getEmail());
+            // Admin/HR changed this user's email: the user must verify it at their next login
+            if (oldLoginEmail != null && resourceDTO.getEmail() != null
+                    && !oldLoginEmail.trim().equalsIgnoreCase(resourceDTO.getEmail().trim())) {
+                credentials.setEmailVerified(false);
+            }
             credentials.setUpdatedAt(resourceDTO.getUpdatedAt());
             credentials.setUpdatedBy(resourceDTO.getUpdatedBy());
         } else {
@@ -513,6 +559,7 @@ public class ResourceServiceImpl implements ResourceService {
         Credentials credentials = credentialsObjectFactory.getObject();
         credentials.setEmail(email);
         credentials.setPassword(passwordEncoder.encode(DEFAULT_PASSWORD));
+        credentials.setEmailVerified(false);
         credentials.setCreatedAt(createdAt);
         credentials.setCreatedBy(createdBy);
         credentials.setUpdatedAt(updatedAt);

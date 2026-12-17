@@ -66,4 +66,10 @@ public class CandidateDTO {
 
     private Boolean retainCvForFuture;
 
+    private String recruiterNote;
+
+    private Integer rating;
+    private String referralEmployeeId;
+
+    private String jobTitle;
 }

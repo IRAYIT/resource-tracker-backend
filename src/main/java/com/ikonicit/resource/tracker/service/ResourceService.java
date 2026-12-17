@@ -43,4 +43,6 @@ public interface ResourceService {
 
     String checkEmail(String email);
 
+    boolean restoreResource(Integer id);
+
 }

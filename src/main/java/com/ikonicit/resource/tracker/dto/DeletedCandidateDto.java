@@ -11,9 +11,15 @@ public record DeletedCandidateDto(
         String email,
         String phone,
         Integer experience,
+        String currentSalary,
+        String currentSalaryCurrency,
+        String expectedSalary,
+        String expectedSalaryCurrency,
         String skills,
         String applicationStatus,
-        LocalDateTime deletedAt
+        LocalDateTime deletedAt,
+        String referralEmployeeId,
+        String jobTitle
 ) {
     public static DeletedCandidateDto from(Candidate_Openings c) {
         return new DeletedCandidateDto(
@@ -23,9 +29,15 @@ public record DeletedCandidateDto(
                 c.getEmail(),
                 c.getPhone(),
                 c.getExperience(),
+                c.getCurrentSalary(),
+                c.getCurrentSalaryCurrency(),
+                c.getExpectedSalary(),
+                c.getExpectedSalaryCurrency(),
                 c.getSkills(),
                 c.getApplicationStatus(),
-                c.getDeletedAt()
+                c.getDeletedAt(),
+                c.getReferralEmployeeId(),
+                c.getOpening() != null ? c.getOpening().getName() : null
         );
     }
 }

@@ -20,6 +20,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import java.util.*;
+import com.ikonicit.resource.tracker.exception.BadRequestException;
+import com.ikonicit.resource.tracker.exception.ResourceNotFoundException;
+import com.ikonicit.resource.tracker.utils.UploadValidator;
+import com.ikonicit.resource.tracker.entity.CandidateAdditionalDocument;
 
 import java.io.IOException;
 import java.time.LocalDateTime;
@@ -43,24 +47,51 @@ public class CandidateServiceImpl implements CandidateService {
 
     private final ApplicationTrackingRepository applicationTrackingRepository;
 
+    private final ActivityLogService activityLog;
+
+    private final CandidateAdditionalDocumentRepository candidateAdditionalDocumentRepository;
+
+    private static final int MAX_ADDITIONAL_DOCUMENTS = 5;
+
     public void applyForJob(String publicUrlKey,
                             String payload,
                             MultipartFile cv,
                             MultipartFile coverLetter,
-                            MultipartFile additionalDocuments) {
+                            List<MultipartFile> additionalDocuments) {
 
         Gson gson = new Gson();
         CandidateDTO request = gson.fromJson(payload, CandidateDTO.class);
 
+        // Server-side file checks (type by content, size, safe name)
+        UploadValidator.validate(cv);
+        if (coverLetter != null && !coverLetter.isEmpty()) {
+            UploadValidator.validate(coverLetter);
+        }
+        // Additional documents: up to 5 files, each checked like the other uploads
+        List<MultipartFile> extraDocs = new ArrayList<>();
+        if (additionalDocuments != null) {
+            for (MultipartFile f : additionalDocuments) {
+                if (f != null && !f.isEmpty()) {
+                    extraDocs.add(f);
+                }
+            }
+        }
+        if (extraDocs.size() > MAX_ADDITIONAL_DOCUMENTS) {
+            throw new BadRequestException("You can upload a maximum of " + MAX_ADDITIONAL_DOCUMENTS + " additional documents.");
+        }
+        for (MultipartFile f : extraDocs) {
+            UploadValidator.validate(f);
+        }
+
         Openings opening = openingsRepository
                 .findByPublicUrlKey(publicUrlKey)
-                .orElseThrow(() -> new RuntimeException("Opening not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Opening not found"));
 
         boolean alreadyApplied = candidateRepository
                 .existsByEmailAndOpeningId(request.getEmail(), opening.getId());
 
         if (alreadyApplied) {
-            throw new RuntimeException("You have already applied for this position.");
+            throw new BadRequestException("You have already applied for this position.");
         }
 
         try {
@@ -92,6 +123,19 @@ public class CandidateServiceImpl implements CandidateService {
             candidate.setSource(request.getSource());
             candidate.setEmploymentType(request.getEmploymentType());
             candidate.setRetainCvForFuture(request.getRetainCvForFuture());
+
+            // Referral: the Employee ID is required and stored with the candidate
+            if (isReferral(request.getSource())) {
+                String empId = request.getReferralEmployeeId() == null
+                        ? "" : request.getReferralEmployeeId().trim();
+                if (empId.isEmpty()) {
+                    throw new BadRequestException("Employee ID is required for referrals.");
+                }
+                if (!empId.matches("^[A-Za-z0-9][A-Za-z0-9._/-]{0,29}$")) {
+                    throw new BadRequestException("Enter a valid Employee ID.");
+                }
+                candidate.setReferralEmployeeId(empId);
+            }
 
             // ===============================
             // Resume Parsing
@@ -240,24 +284,41 @@ public class CandidateServiceImpl implements CandidateService {
 
             /* Resume */
             attachments.setCv(cv.getBytes());
-            attachments.setCvName(cv.getOriginalFilename());
-            attachments.setCvType(cv.getContentType());
+            attachments.setCvName(UploadValidator.safeName(cv));
+            attachments.setCvType(UploadValidator.detectedType(cv));
 
             /* Cover Letter */
             if (coverLetter != null && !coverLetter.isEmpty()) {
                 attachments.setCoverLetter(coverLetter.getBytes());
-                attachments.setCoverLetterName(coverLetter.getOriginalFilename());
-                attachments.setCoverLetterType(coverLetter.getContentType());
+                attachments.setCoverLetterName(UploadValidator.safeName(coverLetter));
+                attachments.setCoverLetterType(UploadValidator.detectedType(coverLetter));
             }
 
-            /* Additional Documents */
-            if (additionalDocuments != null && !additionalDocuments.isEmpty()) {
-                attachments.setAdditionalDocuments(additionalDocuments.getBytes());
-                attachments.setAdditionalDocumentName(additionalDocuments.getOriginalFilename());
-                attachments.setAdditionalDocumentType(additionalDocuments.getContentType());
+            /* Additional Documents - 1st file uses the existing columns */
+            if (!extraDocs.isEmpty()) {
+                MultipartFile first = extraDocs.get(0);
+                attachments.setAdditionalDocuments(first.getBytes());
+                attachments.setAdditionalDocumentName(UploadValidator.safeName(first));
+                attachments.setAdditionalDocumentType(UploadValidator.detectedType(first));
             }
 
             candidateAttachmentsRepository.save(attachments);
+
+            /* Additional Documents */
+            for (int i = 1; i < extraDocs.size(); i++) {
+                MultipartFile f = extraDocs.get(i);
+                CandidateAdditionalDocument extra = new CandidateAdditionalDocument();
+                extra.setCandidateId(candidate.getId());
+                extra.setFileData(f.getBytes());
+                extra.setFileName(UploadValidator.safeName(f));
+                extra.setFileType(UploadValidator.detectedType(f));
+                candidateAdditionalDocumentRepository.save(extra);
+            }
+
+            String applicantName = (candidate.getFirstName() + " " + candidate.getLastName()).trim();
+            activityLog.logPublic(ActivityLogService.CANDIDATE, ActivityLogService.APPLIED, candidate.getId(),
+                    applicantName, applicantName, candidate.getEmail(), "Candidate",
+                    "Applied for \"" + opening.getName() + "\"", null);
 
             // Send confirmation email
             emailService.sendApplicationConfirmation(
@@ -320,9 +381,12 @@ public class CandidateServiceImpl implements CandidateService {
         dto.setVisaStatus(candidate.getVisaStatus());
         dto.setApplicationStatus(candidate.getApplicationStatus());
         dto.setSource(candidate.getSource());
+        dto.setReferralEmployeeId(candidate.getReferralEmployeeId());
         dto.setLocation(candidate.getLocation());
         dto.setEmploymentType(candidate.getEmploymentType());
         dto.setRetainCvForFuture(candidate.getRetainCvForFuture());
+        dto.setRecruiterNote(candidate.getRecruiterNote());
+        dto.setRating(candidate.getRating());
         // ===============================
         // Attachments
         // ===============================
@@ -370,10 +434,12 @@ public class CandidateServiceImpl implements CandidateService {
         candidate.setLanguagesKnown(candidateDTO.getLanguagesKnown());
         candidate.setNoticePeriod(candidateDTO.getNoticePeriod());
         candidate.setVisaStatus(candidateDTO.getVisaStatus());
-        candidate.setSource(candidateDTO.getSource());
-        candidate.setEmploymentType(candidateDTO.getEmploymentType());
+        candidate.setSource(candidateDTO.getSource());        candidate.setEmploymentType(candidateDTO.getEmploymentType());
 
         candidateRepository.save(candidate);
+        activityLog.log(ActivityLogService.CANDIDATE, ActivityLogService.UPDATED, candidate.getId(),
+                (candidate.getFirstName() + " " + candidate.getLastName()).trim(),
+                "Edited details of candidate " + (candidate.getFirstName() + " " + candidate.getLastName()).trim());
 
         // ===============================
         // Get Attachments
@@ -389,21 +455,24 @@ public class CandidateServiceImpl implements CandidateService {
         try {
 
             if (resume != null && !resume.isEmpty()) {
+                UploadValidator.validate(resume);
                 attachments.setCv(resume.getBytes());
-                attachments.setCvName(resume.getOriginalFilename());
-                attachments.setCvType(resume.getContentType());
+                attachments.setCvName(UploadValidator.safeName(resume));
+                attachments.setCvType(UploadValidator.detectedType(resume));
             }
 
             if (coverLetter != null && !coverLetter.isEmpty()) {
+                UploadValidator.validate(coverLetter);
                 attachments.setCoverLetter(coverLetter.getBytes());
-                attachments.setCoverLetterType(coverLetter.getContentType());
-                attachments.setCoverLetterName(coverLetter.getOriginalFilename());
+                attachments.setCoverLetterType(UploadValidator.detectedType(coverLetter));
+                attachments.setCoverLetterName(UploadValidator.safeName(coverLetter));
             }
 
             if (additionalDocuments != null && !additionalDocuments.isEmpty()) {
+                UploadValidator.validate(additionalDocuments);
                 attachments.setAdditionalDocuments(additionalDocuments.getBytes());
-                attachments.setAdditionalDocumentName(additionalDocuments.getOriginalFilename());
-                attachments.setAdditionalDocumentType(additionalDocuments.getContentType());
+                attachments.setAdditionalDocumentName(UploadValidator.safeName(additionalDocuments));
+                attachments.setAdditionalDocumentType(UploadValidator.detectedType(additionalDocuments));
             }
 
         } catch (IOException e) {
@@ -451,9 +520,15 @@ public class CandidateServiceImpl implements CandidateService {
             throw new BadRequestException("Invalid status");
         }
 
+        String oldStatus = candidate.getApplicationStatus();
         candidate.setApplicationStatus(applicationStatus);
 
         candidateRepository.save(candidate);
+
+        String candidateName = (candidate.getFirstName() + " " + candidate.getLastName()).trim();
+        activityLog.log(ActivityLogService.CANDIDATE, ActivityLogService.STATUS_CHANGED, candidate.getId(), candidateName,
+                "Moved " + candidateName + " from " + oldStatus + " to " + applicationStatus
+                        + (candidate.getOpening() == null ? "" : " for \"" + candidate.getOpening().getName() + "\""));
 
         try {
             emailService.sendStatusUpdateEmail(
@@ -466,6 +541,27 @@ public class CandidateServiceImpl implements CandidateService {
         } catch (Exception e) {
             log.error("Failed to send status update email for status: {}", applicationStatus, e);
         }
+    }
+    @Override
+    public void saveReview(Long candidateId, Integer rating, String note) {
+
+        Candidate_Openings candidate = candidateRepository.findById(candidateId)
+                .orElseThrow(() -> new RuntimeException("Candidate not found"));
+
+        if (rating != null && (rating < 0 || rating > 5)) {
+            throw new BadRequestException("Rating must be between 1 and 5");
+        }
+        String cleanNote = note == null ? null : note.trim();
+        if (cleanNote != null && cleanNote.length() > 2000) {
+            throw new BadRequestException("Note cannot be longer than 2000 characters");
+        }
+
+        candidate.setRating(rating == null || rating == 0 ? null : rating);
+        candidate.setRecruiterNote(cleanNote == null || cleanNote.isEmpty() ? null : cleanNote);
+        candidateRepository.save(candidate);
+        String reviewedName = (candidate.getFirstName() + " " + candidate.getLastName()).trim();
+        activityLog.log(ActivityLogService.CANDIDATE, ActivityLogService.REVIEWED, candidate.getId(), reviewedName,
+                "Updated review of " + reviewedName + (candidate.getRating() == null ? "" : " (rating " + candidate.getRating() + "/5)"));
     }
 
     @Override
@@ -556,13 +652,23 @@ public class CandidateServiceImpl implements CandidateService {
         if (candidateOpenings.isEmpty()) {
             return false;
         }
+        Candidate_Openings gone = candidateOpenings.get();
+        String goneName = (gone.getFirstName() + " " + gone.getLastName()).trim();
         candidateRepository.deleteById(candidateId); // triggers @SQLDelete -> soft delete
+        activityLog.log(ActivityLogService.CANDIDATE, ActivityLogService.DELETED, candidateId, goneName,
+                "Deleted candidate " + goneName);
         return true;
     }
 
     @Transactional
     public boolean restoreCandidate(Long candidateId) {
         int updated = candidateRepository.restoreById(candidateId);
+        if (updated > 0) {
+            String back = candidateRepository.findById(candidateId)
+                    .map(c -> (c.getFirstName() + " " + c.getLastName()).trim()).orElse(null);
+            activityLog.log(ActivityLogService.CANDIDATE, ActivityLogService.RESTORED, candidateId, back,
+                    "Restored candidate " + (back == null ? "#" + candidateId : back));
+        }
         return updated > 0;
     }
 
@@ -572,16 +678,53 @@ public class CandidateServiceImpl implements CandidateService {
     public List<DeletedCandidateDto> getDeletedCandidates() {
         return candidateRepository.findAllDeleted()
                 .stream()
+                .filter(c -> !isReferral(c.getSource()))
                 .map(DeletedCandidateDto::from)
                 .toList();
     }
 
     @Override
     public List<CandidateDTO> getCandidatesByOpening(Integer openingId) {
+        // Includes referral candidates of this opening so the list matches
+        // the "Applications Received" count shown in Current Openings.
         List<Candidate_Openings> candidates = candidateRepository.findByOpening_Id(openingId);
         return candidates.stream()
                 .map(this::mapToDTO)
                 .toList();
+    }
+
+    @Override
+    public List<CandidateDTO> getReferralCandidates() {
+        return candidateRepository.findBySourceIgnoreCaseOrderByFirstNameAsc("Referral")
+                .stream()
+                .map(this::mapToDTO)
+                .toList();
+    }
+
+    // Referral candidates of ONE opening (used by the opening dashboard's
+    // "Where applicants came from → Referral" link)
+    @Transactional(readOnly = true)
+    @Override
+    public List<CandidateDTO> getReferralCandidatesByOpening(Integer openingId) {
+        return candidateRepository.findByOpening_Id(openingId)
+                .stream()
+                .filter(c -> isReferral(c.getSource()))
+                .map(this::mapToDTO)
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public List<DeletedCandidateDto> getDeletedReferralCandidates() {
+        return candidateRepository.findAllDeleted()
+                .stream()
+                .filter(c -> isReferral(c.getSource()))
+                .map(DeletedCandidateDto::from)
+                .toList();
+    }
+
+    private static boolean isReferral(String source) {
+        return source != null && source.trim().equalsIgnoreCase("Referral");
     }
 
     private CandidateDTO mapToDTO(Candidate_Openings c) {
@@ -602,6 +745,11 @@ public class CandidateServiceImpl implements CandidateService {
         dto.setApplicationStatus(c.getApplicationStatus());
         dto.setSource(c.getSource());
         dto.setEmploymentType(c.getEmploymentType());
+        dto.setNoticePeriod(c.getNoticePeriod());
+        dto.setVisaStatus(c.getVisaStatus());
+        dto.setRetainCvForFuture(c.getRetainCvForFuture());
+        dto.setReferralEmployeeId(c.getReferralEmployeeId());
+        dto.setJobTitle(c.getOpening() != null ? c.getOpening().getName() : null);
         return dto;
     }
 
