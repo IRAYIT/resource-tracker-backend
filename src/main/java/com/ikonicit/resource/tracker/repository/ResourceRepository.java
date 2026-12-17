@@ -6,11 +6,18 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 @Repository
 public interface ResourceRepository extends JpaRepository<Resource, Integer> {
+
+    @Modifying
+    @Transactional
+    @Query("UPDATE Resource r SET r.email = :email WHERE r.id = :id")
+    int updateEmail(@Param("id") Integer id, @Param("email") String email);
 
     List<Resource> findByManagerIdAndStatusNotOrderByIdDesc(Integer managerId, String status);
 
@@ -84,5 +91,35 @@ public interface ResourceRepository extends JpaRepository<Resource, Integer> {
 
     boolean existsByEmail(String email);
 
+    boolean existsByEmailIgnoreCaseAndStatusIgnoreCase(String email, String status);
+
     long countByResourceName(String resourceName);
+
+    @Query("SELECT COUNT(r) > 0 FROM Resource r WHERE r.email = :email " +
+            "AND (r.status IS NULL OR r.status <> :status)")
+    boolean existsActiveByEmail(@Param("email") String email, @Param("status") String status);
+
+    @Modifying
+    @Transactional
+    @Query("UPDATE Credentials c SET c.email = CONCAT('deleted_', CAST(c.id AS string), '@deleted.invalid') " +
+            "WHERE c.email = :email AND c.id IN (SELECT r.id FROM Resource r WHERE r.status = :status)")
+    int archiveDeletedCredentialsEmail(@Param("email") String email, @Param("status") String status);
+
+    @Modifying
+    @Transactional
+    @Query("UPDATE Resource r SET r.email = CONCAT('deleted_', CAST(r.id AS string), '@deleted.invalid') " +
+            "WHERE r.email = :email AND r.status = :status")
+    int archiveDeletedResourceEmail(@Param("email") String email, @Param("status") String status);
+
+    // ---------------- dashboard team counts ----------------
+
+    /** A manager's team: everyone reporting to them who is not terminated. */
+    @Query("SELECT COUNT(r) FROM Resource r WHERE r.manager.id = :managerId " +
+            "AND (r.status IS NULL OR UPPER(r.status) <> 'TERMINATED')")
+    long countTeamOfManager(@Param("managerId") Integer managerId);
+
+    /** Admin / HR view: all non-terminated users except admins and the caller. */
+    @Query("SELECT COUNT(r) FROM Resource r WHERE r.permission.id <> 1 AND r.id <> :myId " +
+            "AND (r.status IS NULL OR UPPER(r.status) <> 'TERMINATED')")
+    long countActiveNonAdmin(@Param("myId") Integer myId);
 }

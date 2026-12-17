@@ -5,6 +5,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.springframework.context.annotation.Scope;
 import org.springframework.stereotype.Component;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 import java.io.Serializable;
 import java.math.BigDecimal;
@@ -49,5 +50,21 @@ public class ResourceDTO implements Serializable {
     private String resourceType;
     private List<Integer> assignedResourceIds;
     private String candidateSource;
+
+    // Only filled by the login API; omitted from every other response
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private String token;
+
+    // true when the user must verify their email before using the app (login API only)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean emailVerificationRequired;
+
+    // only filled by the "create user" API: did the welcome email go out?
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean welcomeEmailSent;
+
+    // only filled by the login API: the user must choose a new password now
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    private Boolean passwordChangeRequired;
 
 }

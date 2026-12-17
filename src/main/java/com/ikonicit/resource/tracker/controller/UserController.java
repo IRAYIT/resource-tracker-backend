@@ -10,6 +10,10 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import com.ikonicit.resource.tracker.exception.TooManyRequestsException;
+import com.ikonicit.resource.tracker.security.AttemptLimiter;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.Map;
 
 
 @Slf4j
@@ -48,6 +52,9 @@ public class UserController {
     @Autowired
     UserService userService;
 
+    @Autowired
+    AttemptLimiter limiter;
+
     /**
      * Login for User.
      * @param loginDTO of the user
@@ -63,9 +70,10 @@ public class UserController {
                     content = @Content)
     })
     @PostMapping(path = "login")
-    public ResponseEntity<ResourceDTO> login(@RequestBody final LoginDTO loginDTO) {
+    public ResponseEntity<ResourceDTO> login(@RequestBody final LoginDTO loginDTO,
+                                             HttpServletRequest request) {
         log.info("Employee Login");
-        return ResponseEntity.ok(userService.login(loginDTO));
+        return ResponseEntity.ok(userService.login(loginDTO, request.getRemoteAddr()));
     }
 
     /**
@@ -93,21 +101,47 @@ public class UserController {
     }
 
     @PostMapping("/sendOtp")
-    public ResponseEntity<String> sendOtp(@RequestParam String email) {
+    public ResponseEntity<String> sendOtp(@RequestBody Map<String, String> body, HttpServletRequest request) {
         log.info("Send OTP");
-        return ResponseEntity.ok(userService.sendOtp(email));
+        if (!limiter.tryAcquire("pwd-otp-send:ip:" + request.getRemoteAddr(), 10, AttemptLimiter.HOUR)) {
+            throw new TooManyRequestsException("Too many requests. Please try again later.");
+        }
+        return ResponseEntity.ok(userService.sendOtp(body.get("email")));
     }
 
     @PostMapping("/verifyOtp")
-    public ResponseEntity<String> verifyOtp(@RequestParam String email,
-                                            @RequestParam String otp) {
+    public ResponseEntity<Map<String, String>> verifyOtp(@RequestBody Map<String, String> body, HttpServletRequest request) {
         log.info("Verify OTP");
-        return ResponseEntity.ok(userService.verifyOtp(email, otp));
+        if (!limiter.tryAcquire("pwd-otp-verify:ip:" + request.getRemoteAddr(), 30, AttemptLimiter.HOUR)) {
+            throw new TooManyRequestsException("Too many requests. Please try again later.");
+        }
+        String resetToken = userService.verifyOtp(body.get("email"), body.get("otp"));
+        return ResponseEntity.ok(Map.of("resetToken", resetToken));
     }
 
     @PostMapping("/setNewPassword")
     public ResponseEntity<String> setNewPassword(@RequestBody NewPasswordDTO dto) {
         return ResponseEntity.ok(userService.setNewPassword(dto));
+    }
+
+    @PostMapping("/email/send")
+    public ResponseEntity<String> sendVerificationEmail() {
+        return ResponseEntity.ok(userService.sendVerificationEmail());
+    }
+
+    @PostMapping("/email/verify")
+    public ResponseEntity<Map<String, Object>> verifyEmail(@RequestBody Map<String, String> body) {
+        return ResponseEntity.ok(userService.verifyEmail(body.get("otp")));
+    }
+
+    @PostMapping("/email-change/send")
+    public ResponseEntity<String> sendEmailChangeCode(@RequestBody Map<String, String> body) {
+        return ResponseEntity.ok(userService.sendEmailChangeCode(body.get("newEmail")));
+    }
+
+    @PostMapping("/email-change/verify")
+    public ResponseEntity<String> confirmEmailChange(@RequestBody Map<String, String> body) {
+        return ResponseEntity.ok(userService.confirmEmailChange(body.get("otp")));
     }
 
 }

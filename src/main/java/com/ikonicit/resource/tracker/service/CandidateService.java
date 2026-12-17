@@ -14,7 +14,7 @@ public interface CandidateService {
                             String payload,
                             MultipartFile cv,
                             MultipartFile coverLetter,
-                            MultipartFile additionalDocuments);
+                            List<MultipartFile> additionalDocuments);
     CandidateDTO getCandidate(Long candidateId);
 
     CandidateDTO updateCandidate(Long candidateId,
@@ -24,6 +24,8 @@ public interface CandidateService {
                                  MultipartFile additionalDocuments);
 
     void updateCandidateStatus(Long candidateId, String applicationStatus);
+
+    void saveReview(Long candidateId, Integer rating, String note);
 
     ResponseEntity<byte[]> getCv(Long candidateId);
 
@@ -44,4 +46,10 @@ public interface CandidateService {
     CandidateDTO getDeletedCandidate(Long candidateId);
 
     List<DeletedCandidateDto> getDeletedCandidates();
+
+    List<CandidateDTO> getReferralCandidates();
+
+    List<DeletedCandidateDto> getDeletedReferralCandidates();
+
+    List<CandidateDTO> getReferralCandidatesByOpening(Integer openingId);
 }

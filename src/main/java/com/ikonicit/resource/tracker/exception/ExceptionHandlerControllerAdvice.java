@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -24,14 +25,45 @@ import java.util.stream.Collectors;
 @ControllerAdvice
 public class ExceptionHandlerControllerAdvice extends ResponseEntityExceptionHandler   {
 
-	
+
+	private static final org.slf4j.Logger log =
+			org.slf4j.LoggerFactory.getLogger(ExceptionHandlerControllerAdvice.class);
+
 	@ExceptionHandler(Exception.class)
-    public final ResponseEntity<ExceptionResponse> handleAllExceptions(Exception ex, WebRequest request) {
-        List<String> details = new ArrayList<>();
-        details.add(ex.getLocalizedMessage());
-        ExceptionResponse error = new ExceptionResponse("Server Error", details);
-        return new ResponseEntity<>(error, HttpStatus.INTERNAL_SERVER_ERROR);
-    }
+	public final ResponseEntity<ExceptionResponse> handleAllExceptions(Exception ex, WebRequest request) {
+		List<String> details = new ArrayList<>();
+		if (ex.getClass() == RuntimeException.class) {
+			// messages written by this application, e.g. "Candidate not found"
+			details.add(ex.getLocalizedMessage());
+		} else {
+			// database / library errors can contain personal data: log them, do not return them
+			log.error("Unhandled exception", ex);
+			details.add("An unexpected error occurred. Please try again.");
+		}
+		ExceptionResponse error = new ExceptionResponse("Server Error", details);
+		return new ResponseEntity<>(error, HttpStatus.INTERNAL_SERVER_ERROR);
+	}
+
+	@ExceptionHandler(AccessDeniedException.class)
+	public final ResponseEntity<ExceptionResponse> handleAccessDenied(AccessDeniedException ex, WebRequest request) {
+		List<String> details = new ArrayList<>();
+		details.add("You do not have permission to do this.");
+		return new ResponseEntity<>(new ExceptionResponse("Access denied", details), HttpStatus.FORBIDDEN);
+	}
+
+	@ExceptionHandler(AuthenticationFailedException.class)
+	public final ResponseEntity<ExceptionResponse> handleAuthenticationFailed(AuthenticationFailedException ex, WebRequest request) {
+		List<String> details = new ArrayList<>();
+		details.add(ex.getLocalizedMessage());
+		return new ResponseEntity<>(new ExceptionResponse("Authentication failed", details), HttpStatus.UNAUTHORIZED);
+	}
+
+	@ExceptionHandler(TooManyRequestsException.class)
+	public final ResponseEntity<ExceptionResponse> handleTooManyRequests(TooManyRequestsException ex, WebRequest request) {
+		List<String> details = new ArrayList<>();
+		details.add(ex.getLocalizedMessage());
+		return new ResponseEntity<>(new ExceptionResponse("Too many requests", details), HttpStatus.TOO_MANY_REQUESTS);
+	}
 
 	@ExceptionHandler(MailSendFailedException.class)
 	public final ResponseEntity<ExceptionResponse> mailSendFailedException(MailSendFailedException ex, WebRequest request) {

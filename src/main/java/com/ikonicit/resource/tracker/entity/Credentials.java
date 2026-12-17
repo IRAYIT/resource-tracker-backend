@@ -28,10 +28,21 @@ public class Credentials implements Serializable {
     @MapsId
     @JoinColumn(name = "resource_id")
     private Resource resource;
-   
+
     @Column(name = "email")
     private String email;
     private String password;
+    // false = new user who still has to verify the email; null (existing users) counts as verified
+    @Column(name = "email_verified")
+    private Boolean emailVerified;
+
+    // new address typed in Edit Profile, not active until its code is confirmed
+    @Column(name = "pending_email")
+    private String pendingEmail;
+
+    // true = the user still has a temporary password and must choose their own (null = existing users)
+    @Column(name = "password_change_required")
+    private Boolean passwordChangeRequired;
     @Column(name = "created_at")
     private Date createdAt;
     @Column(name = "created_by")

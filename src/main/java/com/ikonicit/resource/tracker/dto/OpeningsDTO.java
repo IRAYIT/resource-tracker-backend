@@ -37,6 +37,10 @@ public class OpeningsDTO implements Serializable {
 
     // private String employmentType;     // Removed by HR
 
+    private String openingDate;
+
+    private Integer numberOfPositions;
+
     private String startDate;
 
     private String endDate;

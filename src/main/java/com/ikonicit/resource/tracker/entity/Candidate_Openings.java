@@ -71,6 +71,10 @@ public class Candidate_Openings {
 
     private String source;
 
+    /** Employee ID of the referrer. Only filled when source is "Referral". */
+    @Column(name = "referral_employee_id", length = 30)
+    private String referralEmployeeId;
+
     /**
      * Candidate's consent to keep their CV in the database for future openings.
      * <ul>
@@ -83,6 +87,12 @@ public class Candidate_Openings {
      */
     @Column(name = "retain_cv_for_future", nullable = true)
     private Boolean retainCvForFuture;
+
+    @Column(name = "recruiter_note", columnDefinition = "TEXT")
+    private String recruiterNote;
+
+    @Column(name = "rating")
+    private Integer rating;   // 1-5, null = not rated
 
     /**
      * Soft-delete flag. When true, this record is excluded from all normal

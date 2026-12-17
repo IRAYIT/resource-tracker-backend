@@ -49,6 +49,9 @@ public class OpeningsServiceImpl implements OpeningsService {
     @Autowired
     private CandidateRepository candidateRepository;
 
+    @Autowired
+    private ActivityLogService activityLog;
+
     Predicate<Object> isNotNull = Predicates.isNotNull;
 
     @Value("${spring.openingsEmailEnabled}")
@@ -65,6 +68,14 @@ public class OpeningsServiceImpl implements OpeningsService {
 
     @Override
     public OpeningsResponseDTO create(OpeningsDTO openingsDTO) {
+
+        if (openingsDTO.getNumberOfPositions() == null || openingsDTO.getNumberOfPositions() < 1) {
+            throw new BadRequestException("Number of positions must be at least 1");
+        }
+        if (openingsDTO.getStartDate() != null && openingsDTO.getEndDate() != null
+                && openingsDTO.getEndDate().compareTo(openingsDTO.getStartDate()) < 0) {
+            throw new BadRequestException("End date cannot be before start date");
+        }
 
         Openings openings = buildOpenings(openingsDTO);
 
@@ -93,6 +104,8 @@ public class OpeningsServiceImpl implements OpeningsService {
 //           newOpeningEmail(openings);
         }
 
+        activityLog.log(ActivityLogService.OPENING, ActivityLogService.CREATED, openings.getId(), openings.getName(),
+                "Created job opening \"" + openings.getName() + "\"");
         return buildOpeningsDTO(openings);
     }
 
@@ -114,24 +127,39 @@ public class OpeningsServiceImpl implements OpeningsService {
         if (openingsDTO.getId() == null || openingsDTO.getId() == 0) {
             throw new BadRequestException("Id is mandatory for update Opening");
         }
+        if (openingsDTO.getNumberOfPositions() == null || openingsDTO.getNumberOfPositions() < 1) {
+            throw new BadRequestException("Number of positions must be at least 1");
+        }
+        if (openingsDTO.getStartDate() != null && openingsDTO.getEndDate() != null
+                && openingsDTO.getEndDate().compareTo(openingsDTO.getStartDate()) < 0) {
+            throw new BadRequestException("End date cannot be before start date");
+        }
+
+        Openings existing = openingsRepository.findById(openingsDTO.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Opening Not Found"));
 
         Openings openings = buildOpenings(openingsDTO);
-
-        Resource createdBy = resourceRepository.findById(openingsDTO.getCreatedBy())
-                .orElseThrow(() -> new RuntimeException("HR not found"));
 
         Resource updatedBy = resourceRepository.findById(openingsDTO.getUpdatedBy())
                 .orElseThrow(() -> new RuntimeException("HR not found"));
 
-        openings.setCreatedBy(createdBy);
+        // an edit must not change who created the opening or when
+        openings.setCreatedBy(existing.getCreatedBy());
+        openings.setCreatedAt(existing.getCreatedAt());
         openings.setUpdatedBy(updatedBy);
 
-        return buildOpeningsDTO(openingsRepository.save(openings));
+        Openings saved = openingsRepository.save(openings);
+        activityLog.log(ActivityLogService.OPENING, ActivityLogService.UPDATED, saved.getId(), saved.getName(),
+                "Updated job opening \"" + saved.getName() + "\"");
+        return buildOpeningsDTO(saved);
     }
 
     @Override
     public List<OpeningsResponseDTO> getOpenings() {
-        return buildOpeningsDTOList(openingsRepository.findByStatusOrderByIdDesc(Constants.ACTIVE));
+        List<OpeningsResponseDTO> list =
+                buildOpeningsDTOList(openingsRepository.findByStatusOrderByIdDesc(Constants.ACTIVE));
+        list.forEach(d -> d.setDescription(null));   // not shown in the list; View/Edit load it by id
+        return list;
     }
 
     @Override
@@ -144,6 +172,8 @@ public class OpeningsServiceImpl implements OpeningsService {
         openings.setStatus(Constants.TERMINATED);
         openingsRepository.save(openings);
         log.info("Openings Deleted Successfully");
+        activityLog.log(ActivityLogService.OPENING, ActivityLogService.DELETED, openings.getId(), openings.getName(),
+                "Closed job opening \"" + openings.getName() + "\"");
         return "Opening Deleted Successfully";
     }
 
@@ -205,7 +235,9 @@ public class OpeningsServiceImpl implements OpeningsService {
 //    }
 
 public List<OpeningsResponseDTO> getAllOpenings() {
-    return buildOpeningsDTOList(openingsRepository.findAllByOrderByIdDesc());
+    List<OpeningsResponseDTO> list = buildOpeningsDTOList(openingsRepository.findAllByOrderByIdDesc());
+    list.forEach(d -> d.setDescription(null));   // not shown in the list; View/Edit load it by id
+    return list;
 }
 
     @Override
@@ -219,15 +251,21 @@ public List<OpeningsResponseDTO> getAllOpenings() {
         openings.setStatus(Constants.ACTIVE); // ← placeholder, see note below
         openingsRepository.save(openings);
         log.info("Opening Restored Successfully");
+        activityLog.log(ActivityLogService.OPENING, ActivityLogService.RESTORED, openings.getId(), openings.getName(),
+                "Restored job opening \"" + openings.getName() + "\"");
         return "Opening Restored Successfully";
     }
     private List<OpeningsResponseDTO> buildOpeningsDTOList(List<Openings> openings) {
-    List<OpeningsResponseDTO> openingsDTOS = new ArrayList<>();
-    openings.forEach(opening -> {
-        openingsDTOS.add(buildOpeningsDTO(opening));
-    });
-    return openingsDTOS;
-}
+        // One GROUP BY query for every opening's applicant count (was one COUNT per opening)
+        java.util.Map<Integer, Long> counts = new java.util.HashMap<>();
+        candidateRepository.countGroupedByOpening()
+                .forEach(c -> counts.put(c.getOpeningId(), c.getTotal()));
+
+        List<OpeningsResponseDTO> openingsDTOS = new ArrayList<>(openings.size());
+        openings.forEach(opening ->
+                openingsDTOS.add(buildOpeningsDTO(opening, counts.getOrDefault(opening.getId(), 0L))));
+        return openingsDTOS;
+    }
 
     // Service
     public List<Openings> getClosedOpenings() {
@@ -252,6 +290,10 @@ public List<OpeningsResponseDTO> getAllOpenings() {
     }
 
     private OpeningsResponseDTO buildOpeningsDTO(Openings openings) {
+        return buildOpeningsDTO(openings, candidateRepository.countByOpeningId(openings.getId()));
+    }
+
+    private OpeningsResponseDTO buildOpeningsDTO(Openings openings, Long count) {
 
         OpeningsResponseDTO dto = new OpeningsResponseDTO();
 
@@ -266,6 +308,8 @@ public List<OpeningsResponseDTO> getAllOpenings() {
         dto.setExperience(openings.getExperience());
         dto.setLocation(openings.getLocation());
 //        dto.setEmploymentType(openings.getEmploymentType());
+        dto.setOpeningDate(openings.getOpeningDate());
+        dto.setNumberOfPositions(openings.getNumberOfPositions());
         dto.setStartDate(openings.getStartDate());
         dto.setEndDate(openings.getEndDate());
         dto.setStatus(openings.getStatus());
@@ -297,7 +341,6 @@ public List<OpeningsResponseDTO> getAllOpenings() {
             dto.setUpdatedBy(null);
         }
 
-        Long count = candidateRepository.countByOpeningId(openings.getId());
         dto.setCandidateCount(count != null ? count : 0L);
 
         return dto;
@@ -337,7 +380,6 @@ public List<OpeningsResponseDTO> getAllOpenings() {
 
                 log.info("Sent batch {}/{}", (i / batchSize) + 1, totalBatches);
 
-                // ✅ Fix
                 if (i + batchSize < emails.size()) {
                     try {
                         Thread.sleep(2000);
