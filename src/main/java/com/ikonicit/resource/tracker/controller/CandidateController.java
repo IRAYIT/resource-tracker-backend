@@ -10,6 +10,9 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import com.ikonicit.resource.tracker.exception.TooManyRequestsException;
+import com.ikonicit.resource.tracker.security.AttemptLimiter;
+import jakarta.servlet.http.HttpServletRequest;
 
 import java.io.IOException;
 import java.util.List;
@@ -18,6 +21,9 @@ import java.util.List;
 @RestController
     @RequestMapping("/api/public/apply")
     public class CandidateController {
+
+        @Autowired
+        private AttemptLimiter limiter;
 
         @Autowired
         private CandidateService candidateService;
@@ -33,9 +39,15 @@ import java.util.List;
 
             @RequestParam(value = "coverLetter", required = false) MultipartFile coverLetter,
 
-            @RequestParam(value = "additionalDocuments", required = false) MultipartFile additionalDocuments
+            @RequestParam(value = "additionalDocuments", required = false) List<MultipartFile> additionalDocuments,
+
+            HttpServletRequest request
 
     ) throws IOException {
+
+        if (!limiter.tryAcquire("apply:ip:" + request.getRemoteAddr(), 20, AttemptLimiter.HOUR)) {
+            throw new TooManyRequestsException("Too many applications from this network. Please try again later.");
+        }
 
         candidateService.applyForJob(publicUrlKey, payload, cv, coverLetter, additionalDocuments);
 
@@ -105,6 +117,15 @@ import java.util.List;
 
         return ResponseEntity.ok("Status updated successfully");
     }
+    @PutMapping("/review/{candidateId}")
+    public ResponseEntity<String> saveReview(
+            @PathVariable Long candidateId,
+            @RequestBody CandidateDTO candidateDTO) {
+
+        candidateService.saveReview(candidateId, candidateDTO.getRating(), candidateDTO.getRecruiterNote());
+
+        return ResponseEntity.ok("Review saved successfully");
+    }
 
     @GetMapping("/track")
     public ResponseEntity<?> getCandidateStatus(@RequestParam String token) {
@@ -143,6 +164,22 @@ import java.util.List;
     @GetMapping("/deleted")
     public List<DeletedCandidateDto> getDeletedCandidates() {
         return candidateService.getDeletedCandidates();
+    }
+
+    @GetMapping("/referrals")
+    public ResponseEntity<List<CandidateDTO>> getReferralCandidates() {
+        return ResponseEntity.ok(candidateService.getReferralCandidates());
+    }
+
+    @GetMapping("/referrals/byOpening/{openingId}")
+    public ResponseEntity<List<CandidateDTO>> getReferralCandidatesByOpening(
+            @PathVariable Integer openingId) {
+        return ResponseEntity.ok(candidateService.getReferralCandidatesByOpening(openingId));
+    }
+
+    @GetMapping("/referrals/deleted")
+    public List<DeletedCandidateDto> getDeletedReferralCandidates() {
+        return candidateService.getDeletedReferralCandidates();
     }
     }
 

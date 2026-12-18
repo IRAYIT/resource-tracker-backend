@@ -9,6 +9,7 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.util.HtmlUtils;
 
 @Service
 public class EmailService {
@@ -152,6 +153,41 @@ public class EmailService {
 
         } catch (Exception e) {
             throw new MailSendFailedException("Failed to send status update email for status: " + status);
+        }
+    }
+
+    public void sendVendorReviewEmail(String vendorEmail, String vendorName, String candidateName,
+                                      String jobTitle, String location, String review) {
+        try {
+            String companyName = "Sweden".equalsIgnoreCase(location)
+                    ? "I-Ray IT Solutions AB"
+                    : "I-Ray IT Solutions";
+
+            // escape everything typed by a person before it goes into the HTML mail
+            String safeReview = HtmlUtils.htmlEscape(review).replace("\n", "<br>");
+            String body = """
+                <p>Dear %s,</p>
+                <p>Here is our feedback on <strong>%s</strong>, submitted by you for the
+                <strong>%s</strong> role.</p>
+                <p>Review:<br>%s</p>
+                <p>Warm regards,<br>
+                HR Team<br>
+                <strong>%s</strong></p>
+                """.formatted(
+                    HtmlUtils.htmlEscape(vendorName == null ? "Team" : vendorName),
+                    HtmlUtils.htmlEscape(candidateName),
+                    HtmlUtils.htmlEscape(jobTitle),
+                    safeReview, companyName);
+
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
+            helper.setTo(vendorEmail);
+            helper.setSubject("Feedback on " + candidateName + " for " + jobTitle);
+            helper.setText(body, true);
+            mailSender.send(message);
+
+        } catch (Exception e) {
+            throw new MailSendFailedException("Failed to send review email to the vendor");
         }
     }
 

@@ -37,4 +37,4 @@ target/
 .idea/
 .vscode/
 *.iml
-src/main/resources/application.yaml
+src/main/resources/application-local.yaml

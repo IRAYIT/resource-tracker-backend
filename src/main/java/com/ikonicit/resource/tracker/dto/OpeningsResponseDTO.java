@@ -34,6 +34,10 @@ public class OpeningsResponseDTO {
 
     private String employmentType;
 
+    private String openingDate;
+
+    private Integer numberOfPositions;
+
     private String startDate;
 
     private String endDate;

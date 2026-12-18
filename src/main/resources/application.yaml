@@ -45,3 +45,14 @@ server:
 actuator:
   username: admin
   secret: secret@2020
+app:
+  frontend-url: ${APP_FRONTEND_URL:https://candidatetracker.i-raysolutions.com}
+  security:
+    jwt-secret: ${JWT_SECRET:local-dev-only-secret-change-me-0123456789-abcdef}
+    allowed-origins: http://localhost:3000,https://candidatetracker.i-raysolutions.com
+
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true
