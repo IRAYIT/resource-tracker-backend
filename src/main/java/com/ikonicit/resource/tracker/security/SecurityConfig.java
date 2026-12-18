@@ -1,6 +1,5 @@
 package com.ikonicit.resource.tracker.security;
 
-import com.ikonicit.resource.tracker.repository.ResourceRepository;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -29,7 +28,7 @@ public class SecurityConfig {
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http,
                                                    JwtService jwtService,
-                                                   ResourceRepository resourceRepository,
+                                                   AuthLookupCache authLookupCache,
                                                    CorsConfigurationSource corsConfigurationSource) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())            // stateless Bearer-token API, no cookies
@@ -115,7 +114,7 @@ public class SecurityConfig {
 
                         // default: any signed-in user (a "password change only" token is NOT enough)
                         .anyRequest().hasAnyRole(ALL_ROLES))
-                .addFilterBefore(new JwtAuthFilter(jwtService, resourceRepository),
+                .addFilterBefore(new JwtAuthFilter(jwtService, authLookupCache),
                         UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

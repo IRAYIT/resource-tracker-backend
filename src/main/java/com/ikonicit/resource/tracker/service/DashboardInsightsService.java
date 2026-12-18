@@ -115,45 +115,44 @@ public class DashboardInsightsService {
     // ---------------------------------------------------------------- admin + HR cards
 
     private List<OpeningAction> openingsNeedingAction() {
-        List<OpeningAction> out = new ArrayList<>();
+        // ONE query: every active opening with how many people applied and how many are already selected
+        List<Object[]> rows = em.createQuery(
+                        "select o.id, o.name, o.endDate, "
+                                + "(select count(c) from Candidate_Openings c where c.opening = o), "
+                                + "(select count(c) from Candidate_Openings c where c.opening = o and c.applicationStatus = 'SELECTED') "
+                                + "from Openings o where o.status = 'ACTIVE' order by o.id desc", Object[].class)
+                .getResultList();
 
-        // active openings nobody has applied to
-        for (Object[] r : em.createQuery(
-                        "select o.id, o.name from Openings o where o.status = 'ACTIVE' and not exists "
-                                + "(select 1 from Candidate_Openings c where c.opening = o) order by o.id desc", Object[].class)
-                .setMaxResults(MAX_ROWS).getResultList()) {
-            out.add(new OpeningAction((Integer) r[0], (String) r[1], "No applicants yet"));
-        }
-
-        // active openings that end within 3 days, with how many are already selected
-        Map<Integer, Long> selected = new HashMap<>();
-        for (Object[] r : em.createQuery(
-                "select c.opening.id, count(c) from Candidate_Openings c "
-                        + "where c.applicationStatus = 'SELECTED' and c.opening is not null group by c.opening.id",
-                Object[].class).getResultList()) {
-            selected.put((Integer) r[0], (Long) r[1]);
-        }
-        LocalDate today = LocalDate.now();
-        List<Object[]> active = em.createQuery(
-                "select o.id, o.name, o.endDate from Openings o where o.status = 'ACTIVE'", Object[].class).getResultList();
+        List<OpeningAction> noApplicants = new ArrayList<>();
         List<OpeningAction> ending = new ArrayList<>();
         List<Long> daysLeftList = new ArrayList<>();
-        for (Object[] r : active) {
+        LocalDate today = LocalDate.now();
+
+        for (Object[] r : rows) {
+            Integer id = (Integer) r[0];
+            String name = (String) r[1];
             String end = (String) r[2];
+            long applicants = ((Number) r[3]).longValue();
+            long selected = ((Number) r[4]).longValue();
+
+            // active opening nobody has applied to
+            if (applicants == 0) noApplicants.add(new OpeningAction(id, name, "No applicants yet"));
+
+            // active opening that ends within 3 days
             if (end == null || end.isBlank()) continue;
             try {
                 long left = ChronoUnit.DAYS.between(today, LocalDate.parse(end.trim()));
                 if (left < 0 || left > ENDING_SOON_DAYS) continue;
-                Integer id = (Integer) r[0];
                 String when = left == 0 ? "today" : left == 1 ? "in 1 day" : "in " + left + " days";
-                ending.add(new OpeningAction(id, (String) r[1],
-                        "Ends " + when + ", " + selected.getOrDefault(id, 0L) + " selected"));
+                ending.add(new OpeningAction(id, name, "Ends " + when + ", " + selected + " selected"));
                 daysLeftList.add(left);
             } catch (DateTimeParseException ignored) {
                 // bad or non-ISO date: skip this opening
             }
         }
-        // soonest first
+
+        // no-applicant openings first (newest first, max 5), then the ones ending soonest
+        List<OpeningAction> out = new ArrayList<>(noApplicants.size() > MAX_ROWS ? noApplicants.subList(0, MAX_ROWS) : noApplicants);
         Integer[] order = new Integer[ending.size()];
         for (int i = 0; i < order.length; i++) order[i] = i;
         Arrays.sort(order, Comparator.comparingLong(daysLeftList::get));
