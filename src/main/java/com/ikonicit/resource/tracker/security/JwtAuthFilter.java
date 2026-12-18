@@ -1,7 +1,5 @@
 package com.ikonicit.resource.tracker.security;
 
-import com.ikonicit.resource.tracker.entity.Resource;
-import com.ikonicit.resource.tracker.repository.ResourceRepository;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
@@ -18,18 +16,18 @@ import java.io.IOException;
 import java.util.List;
 
 /**
- * Reads "Authorization: Bearer <token>", validates it and loads the user from the
- * database. Deliberately NOT a @Component: it is added to the security chain only,
+ * Reads "Authorization: Bearer <token>", validates it and looks the user up (cached for a few seconds,
+ * see AuthLookupCache). Deliberately NOT a @Component: it is added to the security chain only,
  * so Spring Boot does not register it a second time as a plain servlet filter.
  */
 public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
-    private final ResourceRepository resourceRepository;
+    private final AuthLookupCache authLookupCache;
 
-    public JwtAuthFilter(JwtService jwtService, ResourceRepository resourceRepository) {
+    public JwtAuthFilter(JwtService jwtService, AuthLookupCache authLookupCache) {
         this.jwtService = jwtService;
-        this.resourceRepository = resourceRepository;
+        this.authLookupCache = authLookupCache;
     }
 
     @Override
@@ -46,11 +44,11 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 Integer id = Integer.valueOf(claims.getSubject());
                 String scope = claims.get("scope", String.class);
 
-                Resource user = resourceRepository.findById(id).orElse(null);
+                AuthLookupCache.Entry user = authLookupCache.find(id);
 
                 if (user != null
-                        && user.getPermission() != null
-                        && !"TERMINATED".equalsIgnoreCase(user.getStatus())) {
+                        && user.permissionId() != null
+                        && !"TERMINATED".equalsIgnoreCase(user.status())) {
 
                     String role;
                     if (JwtService.SCOPE_PASSWORD.equals(scope)) {
@@ -58,14 +56,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     } else if (JwtService.SCOPE_VERIFY_EMAIL.equals(scope)) {
                         role = "ROLE_EMAIL_VERIFY";
                     } else if (JwtService.SCOPE_FULL.equals(scope)) {
-                        role = roleFor(user.getPermission().getId());
+                        role = roleFor(user.permissionId());
                     } else {
                         role = null;
                     }
 
                     if (role != null) {
                         AuthUser principal = new AuthUser(
-                                user.getId(), user.getPermission().getId(), user.getEmail(), scope);
+                                user.id(), user.permissionId(), user.email(), scope);
                         UsernamePasswordAuthenticationToken auth = new UsernamePasswordAuthenticationToken(
                                 principal, null, List.of(new SimpleGrantedAuthority(role)));
                         auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));

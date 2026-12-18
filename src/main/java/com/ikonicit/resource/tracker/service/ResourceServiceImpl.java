@@ -61,6 +61,9 @@ public class ResourceServiceImpl implements ResourceService {
     private ResourceRepository resourceRepository;
 
     @Autowired
+    private com.ikonicit.resource.tracker.security.AuthLookupCache authLookupCache;
+
+    @Autowired
     private ResourceAttachmentsRepository resourceAttachmentsRepository;
 
 
@@ -177,6 +180,7 @@ public class ResourceServiceImpl implements ResourceService {
         List<MultipartFile> safeAttachments = (attachments != null) ? attachments : List.of();
 
         Resource resource = resourceRepository.save(createResource(resourceDTO, safeAttachments));
+        authLookupCache.evict(resource.getId());
 
         if (resourceDTO.getPermissionId() != null && resourceDTO.getPermissionId() == 3) {
             // ── On update: first unlink all current employees of this manager,
@@ -237,6 +241,7 @@ public class ResourceServiceImpl implements ResourceService {
         Resource resource = resourceOptional.get();
         resource.setStatus(Constants.TERMINATED);
         resourceRepository.save(resource);
+        authLookupCache.evict(id);
         log.info("Resource Deleted Successfully");
         activityLog.log(ActivityLogService.USER, ActivityLogService.DELETED, resource.getId(),
                 ActivityLogService.fullName(resource), "Deleted user " + ActivityLogService.fullName(resource));
@@ -268,6 +273,7 @@ public class ResourceServiceImpl implements ResourceService {
         }
         resource.setStatus(Constants.ACTIVE);
         resourceRepository.save(resource);
+        authLookupCache.evict(id);
         log.info("Resource Restored Successfully");
         activityLog.log(ActivityLogService.USER, ActivityLogService.RESTORED, resource.getId(),
                 ActivityLogService.fullName(resource), "Restored user " + ActivityLogService.fullName(resource));
