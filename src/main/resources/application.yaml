@@ -46,10 +46,11 @@ actuator:
   username: admin
   secret: secret@2020
 app:
-  frontend-url: ${APP_FRONTEND_URL:https://candidatetracker.i-raysolutions.com}
+  frontend-url: ${APP_FRONTEND_URL:candidate-tracker-application-resou.vercel.app}
   security:
     jwt-secret: ${JWT_SECRET:local-dev-only-secret-change-me-0123456789-abcdef}
-    allowed-origins: http://localhost:3000,https://candidatetracker.i-raysolutions.com
+    allowed-origins: http://localhost:3000,candidate-tracker-application-resou.vercel.app
+
 
 springdoc:
   api-docs:
