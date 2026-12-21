@@ -7,7 +7,7 @@ management:
 
 spring:
   datasource:
-    url: jdbc:postgresql://candidate-tracker-db.postgres.database.azure.com:5432/postgres?sslmode=require
+    url: jdbc:postgresql://candidate-tracker-db.postgres.database.azure.com:5432/CandidateTrackerDev?sslmode=require
     username: candidatetrackeradmin
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
