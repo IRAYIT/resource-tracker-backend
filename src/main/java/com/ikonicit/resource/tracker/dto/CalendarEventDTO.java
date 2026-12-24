@@ -17,4 +17,23 @@ public class CalendarEventDTO {
     private boolean allDay;
     private String location;
     private String notes;
+    /** null = leave the stored guests unchanged */
+    private java.util.List<String> guests;
+    /** e.g. Asia/Kolkata */
+    private String timeZone;
+    /** false = save without emailing anyone; null counts as true */
+    private Boolean sendInvites;
+    /** Saved with the event; null = leave the stored files unchanged. */
+    private java.util.List<Attachment> attachments;
+
+    @Getter
+    @Setter
+    public static class Attachment {
+        /** set for a file that is already saved */
+        private Long id;
+        private String name;
+        private Integer size;
+        /** file content, base64 in JSON */
+        private byte[] data;
+    }
 }
