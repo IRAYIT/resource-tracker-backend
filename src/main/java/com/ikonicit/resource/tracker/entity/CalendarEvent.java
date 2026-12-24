@@ -49,6 +49,14 @@ public class CalendarEvent {
     @Column(name = "notes", length = 2000)
     private String notes;
 
+    /** Guest email addresses, comma separated. */
+    @Column(name = "guests", length = 2000)
+    private String guests;
+
+    /** Creator's time zone, used to write the time in invite mails. */
+    @Column(name = "time_zone", length = 60)
+    private String timeZone;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 

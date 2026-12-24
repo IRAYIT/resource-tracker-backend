@@ -40,8 +40,19 @@ public class CalendarController {
     }
 
     @DeleteMapping("/events/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
-        service.delete(id);
+    public ResponseEntity<Void> delete(@PathVariable Long id,
+                                       @org.springframework.web.bind.annotation.RequestParam(defaultValue = "true") boolean sendInvites) {
+        service.delete(id, sendInvites);
         return ResponseEntity.noContent().build();
+    }
+
+    @org.springframework.web.bind.annotation.GetMapping("/events/{id}/attachments/{attachmentId}")
+    public ResponseEntity<byte[]> download(@PathVariable Long id, @PathVariable Long attachmentId) {
+        var file = service.attachment(id, attachmentId);
+        return ResponseEntity.ok()
+                .header("Content-Disposition", org.springframework.http.ContentDisposition.attachment()
+                        .filename(file.getName(), java.nio.charset.StandardCharsets.UTF_8).build().toString())
+                .contentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM)
+                .body(file.getData());
     }
 }
